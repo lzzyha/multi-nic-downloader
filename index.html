@@ -1,0 +1,695 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Multi-NIC Downloader · 多网卡下载器</title>
+<style>
+:root{
+  --bg:#0b0f17; --bg2:#111827; --card:#141b29; --card2:#18202f; --line:#243044;
+  --txt:#e6edf7; --dim:#8b9bb4; --accent:#38bdf8; --accent2:#818cf8;
+  --ok:#34d399; --warn:#fbbf24; --err:#f87171;
+  --c1:#38bdf8; --c2:#a78bfa; --c3:#34d399; --c4:#fbbf24; --c5:#fb7185; --c6:#22d3ee;
+}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(1200px 600px at 20% -10%,#17233a 0%,var(--bg) 55%) no-repeat,var(--bg);
+  color:var(--txt);font-family:"Segoe UI","PingFang SC","Microsoft YaHei",system-ui,-apple-system,sans-serif;
+  font-size:14px;line-height:1.55;min-height:100vh}
+a{color:var(--accent);text-decoration:none}
+.topbar{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:14px;
+  padding:12px 22px;background:rgba(11,15,23,.82);backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--line)}
+.logo{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:.3px}
+.logo .mark{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;
+  background:linear-gradient(135deg,var(--accent),var(--accent2));color:#04121e;font-size:15px;font-weight:900}
+.logo .sub{font-weight:400;color:var(--dim);font-size:12px}
+.spacer{flex:1}
+.engine{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--dim);
+  border:1px solid var(--line);border-radius:999px;padding:5px 12px;background:#0e1522}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--err);box-shadow:0 0 0 3px rgba(248,113,113,.12)}
+.dot.on{background:var(--ok);box-shadow:0 0 0 3px rgba(52,211,153,.14)}
+.btn{border:1px solid var(--line);background:var(--card2);color:var(--txt);border-radius:9px;
+  padding:8px 14px;font-size:13px;cursor:pointer;transition:.16s;white-space:nowrap;font-family:inherit}
+.btn:hover{border-color:#3b4d69;background:#1e2839}
+.btn.primary{background:linear-gradient(135deg,var(--accent),#5b8def);border:none;color:#04121e;font-weight:700}
+.btn.primary:hover{filter:brightness(1.07)}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 10px;font-size:12px;border-radius:7px}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.wrap{max-width:1280px;margin:0 auto;padding:20px 22px 60px}
+.grid{display:grid;grid-template-columns:400px minmax(0,1fr);gap:18px;align-items:start}
+@media (max-width:1000px){.grid{grid-template-columns:1fr}}
+.card{background:linear-gradient(180deg,var(--card) 0%,#121927 100%);border:1px solid var(--line);
+  border-radius:14px;padding:16px 16px 14px;margin-bottom:16px}
+.card h2{margin:0 0 12px;font-size:13px;font-weight:600;letter-spacing:.6px;color:#a9bbd4;
+  text-transform:uppercase;display:flex;align-items:center;gap:8px}
+.card h2 .num{width:20px;height:20px;border-radius:6px;background:#1d2a3f;color:var(--accent);
+  display:grid;place-items:center;font-size:11px}
+.card h2 .tools{margin-left:auto;display:flex;gap:6px;text-transform:none;letter-spacing:0}
+.nic{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--line);
+  border-radius:10px;margin-bottom:8px;background:#0f1725;cursor:pointer;transition:.15s}
+.nic:hover{border-color:#33445f}
+.nic.sel{border-color:rgba(56,189,248,.55);background:rgba(56,189,248,.07)}
+.nic input{accent-color:var(--accent);width:16px;height:16px;cursor:pointer}
+.nic .nm{flex:1;min-width:0}
+.nic .nm b{display:block;font-size:13px;font-weight:600}
+.nic .nm span{display:block;font-size:11px;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nic .meta{text-align:right;font-size:11px;color:var(--dim);white-space:nowrap}
+.badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:5px;background:#1c2942;color:#93c5fd;margin-left:6px}
+.badge.v{background:#2b2438;color:#c4b5fd}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12px;color:var(--dim);margin-bottom:5px}
+input[type=text],input[type=number],textarea,select{width:100%;background:#0d1522;border:1px solid var(--line);
+  color:var(--txt);border-radius:9px;padding:9px 11px;font-size:13px;font-family:inherit;outline:none}
+input:focus,textarea:focus,select:focus{border-color:rgba(56,189,248,.6);box-shadow:0 0 0 3px rgba(56,189,248,.09)}
+textarea{resize:vertical;min-height:74px;font-family:ui-monospace,Consolas,monospace;font-size:12px;line-height:1.6}
+.row{display:flex;gap:10px}
+.row>*{flex:1}
+.hint{font-size:11px;color:#6f809b;margin-top:5px}
+.range{display:flex;align-items:center;gap:10px}
+.range input[type=range]{flex:1;accent-color:var(--accent)}
+.range b{min-width:26px;text-align:right;color:var(--accent)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.chip{font-size:11px;padding:4px 9px;border-radius:999px;background:#162134;border:1px solid var(--line);
+  color:#9fb2cc;cursor:pointer}
+.chip:hover{border-color:#3b5170;color:#cfe4ff}
+.chip .x{margin-left:6px;color:#64748b}
+.tasks{display:flex;flex-direction:column;gap:12px}
+.task{border:1px solid var(--line);border-radius:12px;background:#0f1624;padding:12px 14px}
+.task.done{border-color:rgba(52,211,153,.35)}
+.task.error{border-color:rgba(248,113,113,.4)}
+.task .head{display:flex;align-items:center;gap:10px}
+.task .name{font-weight:600;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task .pct{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700}
+.task .sub{font-size:11px;color:var(--dim);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:7px;border-radius:99px;background:#1b2537;overflow:hidden;margin:10px 0 8px;display:flex}
+.bar .seg{height:100%;transition:width .4s linear}
+.nicrows{display:flex;flex-direction:column;gap:5px;margin-top:4px}
+.nicrow{display:flex;align-items:center;gap:8px;font-size:11px;color:#93a5bf}
+.nicrow .lb{width:118px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b9c9df}
+.nicrow .track{flex:1;height:5px;border-radius:99px;background:#182233;overflow:hidden}
+.nicrow .fill{height:100%;border-radius:99px;transition:width .4s linear}
+.nicrow .val{width:76px;text-align:right;font-variant-numeric:tabular-nums;color:#cfe0f5}
+.actions{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.empty{text-align:center;color:#5d6d86;font-size:12px;padding:26px 10px;border:1px dashed #253247;border-radius:12px}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid #1d273a;vertical-align:middle}
+th{color:#7f92ad;font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:.4px}
+td.u{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#9fb2cc}
+.log{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#7f8ea8;max-height:120px;
+  overflow:auto;background:#0a101b;border:1px solid #1a2334;border-radius:9px;padding:8px 10px}
+.log div{white-space:pre-wrap;word-break:break-all}
+.log .ok{color:var(--ok)}.log .er{color:var(--err)}.log .in{color:var(--accent)}
+.toast{position:fixed;right:20px;bottom:20px;display:flex;flex-direction:column;gap:8px;z-index:50}
+.toast div{background:#182236;border:1px solid #2c3d57;border-left:3px solid var(--accent);
+  padding:9px 14px;border-radius:9px;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.4);max-width:360px}
+.toast div.er{border-left-color:var(--err)}
+.toast div.ok{border-left-color:var(--ok)}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid #2f425d;border-top-color:var(--accent);
+  border-radius:50%;animation:sp .7s linear infinite;vertical-align:-2px}
+@keyframes sp{to{transform:rotate(360deg)}}
+.foot{color:#5d6d86;font-size:11px;text-align:center;margin-top:22px}
+.kbd{font-family:ui-monospace,Consolas,monospace;background:#16202f;border:1px solid #263449;
+  border-radius:5px;padding:1px 6px;font-size:11px;color:#a9c1dd}
+.stat{display:flex;gap:14px;font-size:11px;color:var(--dim);margin-top:8px}
+.stat b{color:#dbe9ff;font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+
+<div class="topbar">
+  <div class="logo"><span class="mark">M</span><span>Multi-NIC Downloader<span class="sub" data-i18n="tagline"> · 多网卡并行下载</span></span></div>
+  <div class="spacer"></div>
+  <div class="engine"><span class="dot" id="dot"></span><span id="engineTxt">…</span></div>
+  <button class="btn sm ghost" id="langBtn">EN</button>
+</div>
+
+<div class="wrap">
+<div class="grid">
+
+  <!-- ============ left column ============ -->
+  <div>
+    <div class="card">
+      <h2><span class="num">1</span><span data-i18n="nicTitle">网卡</span>
+        <span class="tools">
+          <button class="btn sm ghost" id="btnRefresh" data-i18n="refresh">刷新</button>
+          <button class="btn sm ghost" id="btnMeasure" data-i18n="measure">测速</button>
+        </span>
+      </h2>
+      <div id="nicList"><div class="empty" data-i18n="loading">正在读取网卡…</div></div>
+      <div class="hint" data-i18n="nicHint">勾选参与下载的网卡；测速结果会成为分片权重，快的网卡自动分到更多连接。</div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">2</span><span data-i18n="urlTitle">下载地址</span></h2>
+      <div class="field">
+        <textarea id="urls" placeholder="https://example.com/big-file.iso&#10;每行一个地址，可一次提交多个文件"></textarea>
+        <div class="chips" id="siteChips"></div>
+      </div>
+      <div class="field">
+        <label data-i18n="mirrorLabel">备用镜像 / 备用域名（可选，逗号分隔）</label>
+        <input type="text" id="mirrors" placeholder="https://mirror2.example.com/same/path.iso">
+      </div>
+      <div class="row">
+        <button class="btn ghost" id="btnProbe" data-i18n="probe">探测大小 / 分片支持</button>
+        <button class="btn ghost" id="btnSaveUrl" data-i18n="saveUrl">存入地址库</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="num">3</span><span data-i18n="optTitle">参数</span></h2>
+      <div class="field">
+        <label data-i18n="saveDir">保存目录</label>
+        <input type="text" id="saveDir" placeholder="D:\Downloads">
+      </div>
+      <div class="field">
+        <label data-i18n="conns">总连接数（每个文件）</label>
+        <div class="range"><input type="range" id="conns" min="2" max="32" step="1" value="8"><b id="connsVal">8</b></div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label data-i18n="chunk">分片大小</label>
+          <select id="chunk">
+            <option value="2097152">2 MB</option>
+            <option value="4194304">4 MB</option>
+            <option value="8388608" selected>8 MB</option>
+            <option value="16777216">16 MB</option>
+            <option value="33554432">32 MB</option>
+            <option value="67108864">64 MB</option>
+          </select>
+        </div>
+        <div class="field">
+          <label data-i18n="verify">校验</label>
+          <select id="verify">
+            <option value="size" data-i18n="vSize">仅文件大小</option>
+            <option value="md5" data-i18n="vMd5">大小 + MD5</option>
+          </select>
+        </div>
+      </div>
+      <div class="field">
+        <label data-i18n="md5Label">期望 MD5（可选）</label>
+        <input type="text" id="md5" placeholder="d41d8cd98f00b204e9800998ecf8427e">
+      </div>
+      <button class="btn primary" id="btnStart" style="width:100%;padding:11px" data-i18n="start">开始下载</button>
+    </div>
+
+    <div class="card">
+      <h2><span data-i18n="logTitle">日志</span></h2>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+
+  <!-- ============ right column ============ -->
+  <div>
+    <div class="card">
+      <h2><span class="num">4</span><span data-i18n="taskTitle">任务</span>
+        <span class="tools"><button class="btn sm ghost" id="btnClearDone" data-i18n="clearDone">清除已完成</button></span>
+      </h2>
+      <div class="tasks" id="tasks"><div class="empty" data-i18n="noTask">暂无任务，左边填地址后开始下载</div></div>
+    </div>
+
+    <div class="card">
+      <h2><span data-i18n="historyTitle">地址库</span>
+        <span class="tools"><button class="btn sm ghost" id="btnHistoryRefresh" data-i18n="refresh">刷新</button></span>
+      </h2>
+      <div id="history"><div class="empty" data-i18n="noHistory">还没有保存过下载地址</div></div>
+    </div>
+  </div>
+</div>
+<div class="foot">Multi-NIC Downloader · v1.0.0 · <span data-i18n="footNote">本页面只负责界面，实际下载由本机引擎完成</span></div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ============================================================
+   i18n
+   ============================================================ */
+const I18N = {
+  zh: {
+    tagline:" · 多网卡并行下载",
+    nicTitle:"网卡", refresh:"刷新", measure:"测速", loading:"正在读取网卡…",
+    nicHint:"勾选参与下载的网卡；测速结果会成为分片权重，快的网卡自动分到更多连接。",
+    urlTitle:"下载地址", mirrorLabel:"备用镜像 / 备用域名（可选，逗号分隔）",
+    probe:"探测大小 / 分片支持", saveUrl:"存入地址库",
+    optTitle:"参数", saveDir:"保存目录", conns:"总连接数（每个文件）",
+    chunk:"分片大小", verify:"校验", vSize:"仅文件大小", vMd5:"大小 + MD5",
+    md5Label:"期望 MD5（可选）", start:"开始下载",
+    logTitle:"日志", taskTitle:"任务", clearDone:"清除已完成",
+    noTask:"暂无任务，左边填地址后开始下载",
+    historyTitle:"地址库", noHistory:"还没有保存过下载地址",
+    footNote:"本页面只负责界面，实际下载由本机引擎完成",
+    engineOk:"引擎已连接", engineOff:"引擎未连接",
+    selNics:"已选 {n} 块网卡", size:"大小", speed:"速度", connsN:"连接",
+    pause:"暂停", resume:"继续", cancel:"取消", remove:"删除", openDir:"打开目录",
+    statusQueued:"排队中", statusRunning:"下载中", statusPaused:"已暂停",
+    statusVerifying:"校验中", statusDone:"已完成", statusError:"失败",
+    statusCanceled:"已取消",
+    eta:"剩余", of:"/", md5ok:"MD5 一致", started:"下载已提交",
+    needUrl:"请先填写下载地址", needNic:"请至少选择一块网卡",
+    probeRes:"大小 {s}，{r}", rangeYes:"支持分片", rangeNo:"不支持分片（无法多网卡）",
+    measureDone:"测速完成", measureFail:"测速失败", connFail:"连不上本机引擎",
+    noEngine:"未检测到下载引擎。请先运行 start.bat（或 python server.py），再刷新本页。",
+    siteDefault:"常用站点", addSite:"＋ 添加站点", siteName:"站点名称", siteUrl:"站点地址",
+    historyEmpty:"空", confirmDel:"确定删除这条记录？",
+    saved:"已保存", deleted:"已删除", copy:"复制", copied:"已复制",
+    netErr:"请求失败", directLink:"直链", unknown:"未知"
+  },
+  en: {
+    tagline:" · multi-adapter download",
+    nicTitle:"Adapters", refresh:"Refresh", measure:"Speed test", loading:"Reading adapters…",
+    nicHint:"Pick the adapters to use. Measured speed becomes the chunk weight, so faster links get more workers.",
+    urlTitle:"Download URLs", mirrorLabel:"Backup mirrors / domains (optional, comma separated)",
+    probe:"Probe size / range support", saveUrl:"Save to library",
+    optTitle:"Options", saveDir:"Save folder", conns:"Total connections per file",
+    chunk:"Chunk size", verify:"Verify", vSize:"Size only", vMd5:"Size + MD5",
+    md5Label:"Expected MD5 (optional)", start:"Start download",
+    logTitle:"Console", taskTitle:"Tasks", clearDone:"Clear finished",
+    noTask:"No tasks yet — paste a URL and start",
+    historyTitle:"URL library", noHistory:"No saved URLs yet",
+    footNote:"This page is only the UI; the local engine does the download",
+    engineOk:"Engine connected", engineOff:"Engine offline",
+    selNics:"{n} adapter(s) selected", size:"Size", speed:"Speed", connsN:"conns",
+    pause:"Pause", resume:"Resume", cancel:"Cancel", remove:"Remove", openDir:"Open folder",
+    statusQueued:"Queued", statusRunning:"Downloading", statusPaused:"Paused",
+    statusVerifying:"Verifying", statusDone:"Done", statusError:"Failed",
+    statusCanceled:"Canceled",
+    eta:"ETA", of:"/", md5ok:"MD5 match", started:"Download queued",
+    needUrl:"Enter a download URL first", needNic:"Select at least one adapter",
+    probeRes:"Size {s}, {r}", rangeYes:"range supported", rangeNo:"no range support (multi-NIC impossible)",
+    measureDone:"Speed test done", measureFail:"Speed test failed", connFail:"Cannot reach the local engine",
+    noEngine:"Engine not found. Run start.bat (or python server.py), then reload this page.",
+    siteDefault:"Sites", addSite:"＋ Add site", siteName:"Site name", siteUrl:"Site URL",
+    historyEmpty:"empty", confirmDel:"Delete this record?",
+    saved:"Saved", deleted:"Deleted", copy:"Copy", copied:"Copied",
+    netErr:"Request failed", directLink:"direct", unknown:"unknown"
+  }
+};
+let LANG = localStorage.getItem("mnd_lang") || (navigator.language.startsWith("zh") ? "zh" : "en");
+const t = (k, v) => {
+  let s = (I18N[LANG] && I18N[LANG][k]) || I18N.zh[k] || k;
+  if (v) for (const key in v) s = s.replace("{" + key + "}", v[key]);
+  return s;
+};
+
+/* ============================================================
+   engine endpoint
+   ============================================================ */
+const LOCAL_ORIGIN = "http://127.0.0.1:8777";
+let API = localStorage.getItem("mnd_api") || "";
+if (!API) {
+  API = (location.protocol === "http:" && /^(127\.0\.0\.1|localhost)$/.test(location.hostname))
+    ? location.origin : LOCAL_ORIGIN;
+}
+
+/* ============================================================
+   helpers
+   ============================================================ */
+const $ = id => document.getElementById(id);
+const fmtBytes = n => {
+  if (n === null || n === undefined) return "—";
+  if (n < 1024) return n + " B";
+  const u = ["KB","MB","GB","TB"]; let i = -1, v = n;
+  do { v /= 1024; i++; } while (v >= 1024 && i < u.length - 1);
+  return v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2) + " " + u[i];
+};
+const fmtSpeed = v => v ? v.toFixed(2) + " MB/s" : "0 MB/s";
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const COLORS = ["#38bdf8","#a78bfa","#34d399","#fbbf24","#fb7185","#22d3ee","#f472b6","#4ade80"];
+function log(msg, cls) {
+  const box = $("log");
+  const d = document.createElement("div");
+  const ts = new Date().toLocaleTimeString();
+  d.className = cls || "";
+  d.textContent = "[" + ts + "] " + msg;
+  box.appendChild(d);
+  box.scrollTop = box.scrollHeight;
+  while (box.childNodes.length > 300) box.removeChild(box.firstChild);
+}
+function toast(msg, cls) {
+  const box = $("toast");
+  const d = document.createElement("div");
+  d.className = cls || "";
+  d.textContent = msg;
+  box.appendChild(d);
+  setTimeout(() => d.remove(), 3800);
+}
+async function api(path, opts) {
+  const res = await fetch(API + path, Object.assign({headers: {"Content-Type": "application/json"}}, opts || {}));
+  if (!res.ok && res.status !== 400 && res.status !== 404) throw new Error("HTTP " + res.status);
+  return res.json();
+}
+
+/* ============================================================
+   state
+   ============================================================ */
+const state = {
+  nics: [],
+  selected: new Set(JSON.parse(localStorage.getItem("mnd_nics") || "[]")),
+  weights: JSON.parse(localStorage.getItem("mnd_weights") || "{}"),
+  tasks: [],
+  history: [],
+  engine: false,
+  sites: JSON.parse(localStorage.getItem("mnd_sites") || "null") || [
+    {name:"Tsinghua", url:"https://mirrors.tuna.tsinghua.edu.cn/"},
+    {name:"Aliyun", url:"https://mirrors.aliyun.com/"}
+  ]
+};
+
+/* ============================================================
+   adapters
+   ============================================================ */
+function renderNics() {
+  const box = $("nicList");
+  if (!state.nics.length) {
+    box.innerHTML = '<div class="empty">' + esc(t("loading")) + "</div>";
+    return;
+  }
+  box.innerHTML = state.nics.map((n, i) => {
+    const sel = state.selected.has(n.id) ? " sel" : "";
+    const col = COLORS[i % COLORS.length];
+    const w = state.weights[n.id];
+    return `<label class="nic${sel}" data-id="${esc(n.id)}">
+      <input type="checkbox" ${sel ? "checked" : ""} data-nic="${esc(n.id)}">
+      <span class="nm"><b>${esc(n.name)}${n.default ? '<span class="badge">default</span>' : ""}${n.virtual ? '<span class="badge v">virtual</span>' : ""}</b>
+        <span>${esc(n.ip)}${n.desc ? " · " + esc(n.desc) : ""}</span></span>
+      <span class="meta">${n.link_mbps ? n.link_mbps + " M" : ""}${w ? "<br>" + w.toFixed(2) + " MB/s" : ""}</span>
+      <span style="width:4px;height:26px;border-radius:4px;background:${col}"></span>
+    </label>`;
+  }).join("");
+  box.querySelectorAll("input[data-nic]").forEach(cb => {
+    cb.addEventListener("change", () => {
+      const id = cb.getAttribute("data-nic");
+      if (cb.checked) state.selected.add(id); else state.selected.delete(id);
+      localStorage.setItem("mnd_nics", JSON.stringify([...state.selected]));
+      renderNics();
+    });
+  });
+}
+
+async function loadEnv(silent) {
+  try {
+    const r = await api("/api/env");
+    state.engine = true;
+    state.nics = r.nics || [];
+    $("dot").classList.add("on");
+    $("engineTxt").textContent = t("engineOk") + " · " + (r.host || "127.0.0.1") + ":" + (r.port || 8777);
+    if (!state.selected.size) {
+      state.nics.filter(n => !n.virtual).forEach(n => state.selected.add(n.id));
+      localStorage.setItem("mnd_nics", JSON.stringify([...state.selected]));
+    }
+    if (r.settings) {
+      if (r.settings.save_dir) $("saveDir").value = r.settings.save_dir;
+      if (r.settings.connections) { $("conns").value = r.settings.connections; $("connsVal").textContent = r.settings.connections; }
+      if (r.settings.chunk_size) $("chunk").value = String(r.settings.chunk_size);
+      if (r.settings.verify) $("verify").value = r.settings.verify;
+    }
+    renderNics();
+    log(t("engineOk") + " · " + state.nics.length + " adapters", "ok");
+  } catch (e) {
+    state.engine = false;
+    $("dot").classList.remove("on");
+    $("engineTxt").textContent = t("engineOff");
+    if (!silent) { log(t("noEngine"), "er"); toast(t("noEngine"), "er"); }
+    $("nicList").innerHTML = '<div class="empty">' + esc(t("noEngine")) + "</div>";
+  }
+}
+
+async function measure() {
+  const ids = [...state.selected];
+  if (!ids.length) { toast(t("needNic"), "er"); return; }
+  const url = ($("urls").value || "").split("\n").map(s => s.trim()).filter(Boolean)[0];
+  $("btnMeasure").disabled = true;
+  $("btnMeasure").innerHTML = '<span class="spin"></span>';
+  log((LANG === "zh" ? "测速中…" : "Measuring…"), "in");
+  try {
+    const r = await api("/api/measure", {method: "POST", body: JSON.stringify({nics: ids, url: url || undefined})});
+    const res = r.result || {};
+    let ok = 0;
+    for (const ip in res) {
+      if (res[ip].ok) { state.weights[ip] = res[ip].mbps; ok++; }
+    }
+    localStorage.setItem("mnd_weights", JSON.stringify(state.weights));
+    renderNics();
+    toast(ok ? t("measureDone") : t("measureFail"), ok ? "ok" : "er");
+    log(JSON.stringify(res), ok ? "ok" : "er");
+  } catch (e) {
+    toast(t("connFail"), "er");
+  }
+  $("btnMeasure").disabled = false;
+  $("btnMeasure").textContent = t("measure");
+}
+
+/* ============================================================
+   tasks
+   ============================================================ */
+const STATUS_CLS = {done: "done", error: "error"};
+
+function renderTasks() {
+  const box = $("tasks");
+  if (!state.tasks.length) {
+    box.innerHTML = '<div class="empty">' + esc(t("noTask")) + "</div>";
+    return;
+  }
+  box.innerHTML = state.tasks.map(task => {
+    const nicRows = (task.nics || []).map((n, i) => {
+      const total = task.nics.reduce((a, b) => a + (b.speed || 0), 0) || 1;
+      const pct = Math.max(2, Math.min(100, (n.speed || 0) / total * 100));
+      const col = COLORS[state.nics.findIndex(x => x.id === n.id) >= 0 ? state.nics.findIndex(x => x.id === n.id) % COLORS.length : i % COLORS.length];
+      return `<div class="nicrow"><span class="lb" title="${esc(n.name)} ${esc(n.ip)}">${esc(n.name)} · ${esc(n.ip)}</span>
+        <span class="track"><span class="fill" style="width:${pct}%;background:${col}"></span></span>
+        <span class="val">${fmtSpeed(n.speed)}</span></div>`;
+    }).join("");
+    const seg = (task.nics || []).map((n, i) => {
+      const share = task.size ? (n.bytes / task.size * 100) : 0;
+      const col = COLORS[i % COLORS.length];
+      return `<span class="seg" style="width:${share}%;background:${col}"></span>`;
+    }).join("");
+    const isRunning = task.status === "running" || task.status === "verifying";
+    const btns = [];
+    if (isRunning) btns.push(`<button class="btn sm ghost" data-act="pause" data-id="${task.id}">${t("pause")}</button>`);
+    if (["paused","error","canceled"].includes(task.status))
+      btns.push(`<button class="btn sm ghost" data-act="resume" data-id="${task.id}">${t("resume")}</button>`);
+    if (isRunning || task.status === "queued")
+      btns.push(`<button class="btn sm ghost" data-act="cancel" data-id="${task.id}">${t("cancel")}</button>`);
+    if (task.status === "done" && task.path)
+      btns.push(`<button class="btn sm ghost" data-act="copy" data-path="${esc(task.path)}">${t("copy")}</button>`);
+    btns.push(`<button class="btn sm ghost" data-act="remove" data-id="${task.id}">${t("remove")}</button>`);
+    const eta = (task.speed > 0 && task.size) ? Math.round((task.size - task.downloaded) / (task.speed * 1048576)) : 0;
+    return `<div class="task ${STATUS_CLS[task.status] || ""}">
+      <div class="head">
+        <span class="name" title="${esc(task.name)}">${esc(task.name)}</span>
+        <span class="pct">${(task.percent || 0).toFixed(1)}%</span>
+      </div>
+      <div class="sub">${fmtBytes(task.downloaded)} / ${fmtBytes(task.size)} · ${fmtSpeed(task.speed)}
+        ${eta ? " · " + t("eta") + " " + Math.floor(eta / 60) + "m" + (eta % 60) + "s" : ""}
+        · ${t("status" + task.status.charAt(0).toUpperCase() + task.status.slice(1))}
+        ${task.md5 ? " · MD5 " + esc(task.md5) : ""}${task.error ? " · " + esc(task.error) : ""}</div>
+      <div class="bar">${seg}</div>
+      <div class="nicrows">${nicRows}</div>
+      <div class="actions">${btns.join("")}</div>
+    </div>`;
+  }).join("");
+
+  box.querySelectorAll("button[data-act]").forEach(b => {
+    b.addEventListener("click", async () => {
+      const act = b.getAttribute("data-act"), id = b.getAttribute("data-id");
+      try {
+        if (act === "copy") {
+          const path = b.getAttribute("data-path");
+          navigator.clipboard.writeText(path).then(() => toast(t("copied"), "ok")).catch(() => {});
+          return;
+        }
+        if (act === "remove") await api("/api/tasks/" + id, {method: "DELETE"});
+        else await api("/api/tasks/" + id + "/" + act, {method: "POST", body: "{}"});
+        await poll();
+      } catch (e) { toast(t("netErr") + ": " + e.message, "er"); }
+    });
+  });
+}
+
+async function poll() {
+  if (!state.engine) return;
+  try {
+    const r = await api("/api/tasks");
+    state.tasks = r.tasks || [];
+    renderTasks();
+  } catch (e) { /* engine may be restarting */ }
+}
+
+/* ============================================================
+   library
+   ============================================================ */
+function renderHistory() {
+  const box = $("history");
+  if (!state.history.length) {
+    box.innerHTML = '<div class="empty">' + esc(t("noHistory")) + "</div>";
+    return;
+  }
+  box.innerHTML = `<table><thead><tr>
+    <th>${esc(t("urlTitle"))}</th><th>${esc(t("size"))}</th><th></th></tr></thead><tbody>
+    ${state.history.map((h, i) => `<tr>
+      <td class="u" title="${esc(h.url)}">${esc(h.name || h.url)}</td>
+      <td>${h.size ? fmtBytes(h.size) : "—"}</td>
+      <td style="white-space:nowrap;text-align:right">
+        <button class="btn sm ghost" data-use="${i}">${esc(t("start"))}</button>
+        <button class="btn sm ghost" data-del="${i}">×</button>
+      </td></tr>`).join("")}
+    </tbody></table>`;
+  box.querySelectorAll("button[data-use]").forEach(b => b.addEventListener("click", () => {
+    const h = state.history[+b.getAttribute("data-use")];
+    $("urls").value = h.url;
+    window.scrollTo({top: 0, behavior: "smooth"});
+  }));
+  box.querySelectorAll("button[data-del]").forEach(b => b.addEventListener("click", async () => {
+    if (!confirm(t("confirmDel"))) return;
+    try {
+      const r = await api("/api/history/" + b.getAttribute("data-del"), {method: "DELETE"});
+      state.history = r.items || [];
+      renderHistory();
+      toast(t("deleted"), "ok");
+    } catch (e) { toast(t("netErr"), "er"); }
+  }));
+}
+
+async function loadHistory() {
+  if (!state.engine) return;
+  try {
+    const r = await api("/api/history");
+    state.history = r.items || [];
+    renderHistory();
+  } catch (e) {}
+}
+
+/* ============================================================
+   sites
+   ============================================================ */
+function renderSites() {
+  const box = $("siteChips");
+  box.innerHTML = state.sites.map((s, i) => `<span class="chip" data-site="${i}">${esc(s.name)}<span class="x" data-del="${i}">×</span></span>`).join("")
+    + `<span class="chip" id="addSite">${esc(t("addSite"))}</span>`;
+  box.querySelectorAll(".chip[data-site]").forEach(c => c.addEventListener("click", ev => {
+    if (ev.target.dataset.del !== undefined) return;
+    $("urls").value = state.sites[+c.getAttribute("data-site")].url;
+  }));
+  box.querySelectorAll(".x").forEach(x => x.addEventListener("click", ev => {
+    ev.stopPropagation();
+    state.sites.splice(+x.getAttribute("data-del"), 1);
+    localStorage.setItem("mnd_sites", JSON.stringify(state.sites));
+    renderSites();
+  }));
+  const add = $("addSite");
+  if (add) add.addEventListener("click", () => {
+    const name = prompt(t("siteName"));
+    if (!name) return;
+    const url = prompt(t("siteUrl"), "https://");
+    if (!url) return;
+    state.sites.push({name, url});
+    localStorage.setItem("mnd_sites", JSON.stringify(state.sites));
+    renderSites();
+  });
+}
+
+/* ============================================================
+   actions
+   ============================================================ */
+async function startTasks() {
+  const urls = ($("urls").value || "").split("\n").map(s => s.trim()).filter(Boolean);
+  if (!urls.length) { toast(t("needUrl"), "er"); return; }
+  const nics = [...state.selected];
+  if (!nics.length) { toast(t("needNic"), "er"); return; }
+  const mirrors = ($("mirrors").value || "").split(",").map(s => s.trim()).filter(Boolean);
+  const payload = {
+    urls, nics, mirrors,
+    save_dir: $("saveDir").value.trim(),
+    connections: +$("conns").value,
+    chunk_size: +$("chunk").value,
+    verify: $("verify").value,
+    expected_md5: $("md5").value.trim(),
+    weights: state.weights
+  };
+  $("btnStart").disabled = true;
+  try {
+    const r = await api("/api/tasks", {method: "POST", body: JSON.stringify(payload)});
+    if (!r.ok) throw new Error(r.error || "failed");
+    log(t("started") + " · " + urls.length + " file(s)", "ok");
+    toast(t("started"), "ok");
+    await poll();
+  } catch (e) {
+    toast(t("netErr") + ": " + e.message, "er");
+    log(String(e), "er");
+  }
+  $("btnStart").disabled = false;
+}
+
+async function probe() {
+  const url = ($("urls").value || "").split("\n").map(s => s.trim()).filter(Boolean)[0];
+  if (!url) { toast(t("needUrl"), "er"); return; }
+  $("btnProbe").disabled = true;
+  $("btnProbe").innerHTML = '<span class="spin"></span>';
+  try {
+    const r = await api("/api/probe", {method: "POST", body: JSON.stringify({url})});
+    if (r.ok) {
+      const msg = t("probeRes", {s: fmtBytes(r.size), r: r.ranges ? t("rangeYes") : t("rangeNo")});
+      toast(msg, r.ranges ? "ok" : "er");
+      log(msg + " · " + r.filename, r.ranges ? "ok" : "er");
+    } else {
+      toast(r.error || t("netErr"), "er");
+      log(r.error || t("netErr"), "er");
+    }
+  } catch (e) { toast(t("connFail"), "er"); }
+  $("btnProbe").disabled = false;
+  $("btnProbe").textContent = t("probe");
+}
+
+async function saveUrl() {
+  const urls = ($("urls").value || "").split("\n").map(s => s.trim()).filter(Boolean);
+  if (!urls.length) { toast(t("needUrl"), "er"); return; }
+  for (const u of urls) {
+    try { await api("/api/history", {method: "POST", body: JSON.stringify({url: u})}); } catch (e) {}
+  }
+  toast(t("saved"), "ok");
+  await loadHistory();
+}
+
+/* ============================================================
+   boot
+   ============================================================ */
+function applyLang() {
+  document.documentElement.lang = LANG === "zh" ? "zh-CN" : "en";
+  document.querySelectorAll("[data-i18n]").forEach(el => {
+    const k = el.getAttribute("data-i18n");
+    if (I18N[LANG][k]) el.textContent = I18N[LANG][k];
+  });
+  $("langBtn").textContent = LANG === "zh" ? "EN" : "中文";
+  renderNics(); renderSites(); renderTasks();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  applyLang();
+  $("langBtn").addEventListener("click", () => {
+    LANG = LANG === "zh" ? "en" : "zh";
+    localStorage.setItem("mnd_lang", LANG);
+    applyLang();
+  });
+  $("conns").addEventListener("input", e => $("connsVal").textContent = e.target.value);
+  $("btnRefresh").addEventListener("click", () => loadEnv());
+  $("btnMeasure").addEventListener("click", measure);
+  $("btnProbe").addEventListener("click", probe);
+  $("btnSaveUrl").addEventListener("click", saveUrl);
+  $("btnStart").addEventListener("click", startTasks);
+  $("btnHistoryRefresh").addEventListener("click", loadHistory);
+  $("btnClearDone").addEventListener("click", async () => {
+    for (const tk of state.tasks) if (tk.status === "done") {
+      try { await api("/api/tasks/" + tk.id, {method: "DELETE"}); } catch (e) {}
+    }
+    await poll();
+  });
+
+  loadEnv().then(() => { loadHistory(); poll(); });
+  setInterval(poll, 1000);
+  setInterval(() => { if (!state.engine) loadEnv(true); }, 6000);
+});
+</script>
+</body>
+</html>
