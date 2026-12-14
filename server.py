@@ -317,7 +317,7 @@ def resolve_target(url, ip=None, timeout=25):
 # task
 # --------------------------------------------------------------------------
 class Chunk(object):
-    __slots__ = ("index", "start", "end", "got", "done", "claimed", "nic")
+    __slots__ = ("index", "start", "end", "got", "done", "claimed", "nic", "owner")
 
     def __init__(self, index, start, end):
         self.index = index
@@ -327,6 +327,7 @@ class Chunk(object):
         self.done = False
         self.claimed = False
         self.nic = None
+        self.owner = None       # adapter id this chunk is scheduled on (fairness)
 
     @property
     def length(self):
@@ -456,6 +457,10 @@ class Task(object):
         cs = self.chunk_size
         while self.size / cs > 6000:
             cs *= 2
+        # enough chunks so that every adapter gets a share even for small files
+        min_chunks = max(8, 4 * max(1, self.connections))
+        while self.size / cs < min_chunks and cs > 262144:
+            cs //= 2
         self.chunk_size = cs
         n = (self.size + cs - 1) // cs
         self.chunks = []
@@ -488,15 +493,27 @@ class Task(object):
                 diff += 1
             i += 1
         self.nic_conns = {nic["id"]: k for nic, k in alloc}
+        # round-robin chunk ownership so every adapter really takes part,
+        # weighted by the number of connections it was given
+        slots = []
+        for nic, k in alloc:
+            slots.extend([nic["id"]] * k)
+        if slots:
+            for c in self.chunks:
+                c.owner = slots[c.index % len(slots)]
         return True
 
     # -- workers -----------------------------------------------------------
-    def _next_chunk(self):
+    def _next_chunk(self, nic):
         with self.lock:
-            for c in self.chunks:
-                if not c.done and not c.claimed:
-                    c.claimed = True
-                    return c
+            mine = [c for c in self.chunks
+                    if not c.done and not c.claimed and c.owner == nic["id"]]
+            if not mine:
+                # adapter finished its share: help with whatever is left
+                mine = [c for c in self.chunks if not c.done and not c.claimed]
+            for c in mine:
+                c.claimed = True
+                return c
         return None
 
     def _download_chunk(self, chunk, nic):
@@ -552,14 +569,22 @@ class Task(object):
         return False
 
     def _worker(self, nic):
+        misses = 0
         while not self.stop_flag.is_set() and not self.pause_flag.is_set():
-            chunk = self._next_chunk()
+            chunk = self._next_chunk(nic)
             if chunk is None:
                 return
             ok = self._download_chunk(chunk, nic)
-            if not ok:
-                with self.lock:
-                    chunk.claimed = False
+            if ok:
+                misses = 0
+                continue
+            with self.lock:
+                chunk.claimed = False
+            if self.stop_flag.is_set() or self.pause_flag.is_set():
+                return
+            misses += 1
+            if misses >= 3:
+                # this adapter cannot reach the host; let the others finish
                 return
 
     def _sample(self):
@@ -606,6 +631,9 @@ class Task(object):
         self._spawn()
 
     def _spawn(self):
+        if not self.nic_conns and self.nics:
+            per = max(1, self.connections // len(self.nics))
+            self.nic_conns = {n["id"]: per for n in self.nics}
         with self.lock:
             self.pause_flag.clear()
             self.stop_flag.clear()
@@ -798,6 +826,9 @@ def restore_tasks():
                 ch.done = c.get("done", False)
                 ch.nic = c.get("nic")
                 t.chunks.append(ch)
+            if t.chunks and t.nics:
+                for ch in t.chunks:
+                    ch.owner = t.nics[ch.index % len(t.nics)]["id"]
             t.total_bytes = sum(c.got for c in t.chunks)
             if t.part_path and os.path.exists(t.part_path):
                 TASKS[t.id] = t
