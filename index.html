@@ -498,8 +498,10 @@ function taskCard(task, compact) {
     btns.push(`<button class="btn sm ghost" data-act="resume" data-id="${task.id}">${t("resume")}</button>`);
   if (running || task.status === "queued")
     btns.push(`<button class="btn sm ghost" data-act="cancel" data-id="${task.id}">${t("cancel")}</button>`);
-  if (task.status === "done" && task.path)
+  if (task.status === "done" && task.path) {
     btns.push(`<button class="btn sm ghost" data-act="copy" data-path="${esc(task.path)}">${t("copy")}</button>`);
+    btns.push(`<button class="btn sm ghost" data-act="reveal" data-path="${esc(task.path)}">${t("openDir")}</button>`);
+  }
   btns.push(`<button class="btn sm ghost" data-act="remove" data-id="${task.id}">${t("remove")}</button>`);
   const eta = (task.speed > 0 && task.size) ? Math.round((task.size - task.downloaded) / (task.speed * 1048576)) : 0;
   const stKey = "status" + task.status.charAt(0).toUpperCase() + task.status.slice(1);
@@ -508,7 +510,7 @@ function taskCard(task, compact) {
       <span class="pct">${(task.percent || 0).toFixed(1)}%</span></div>
     <div class="sub">${fmtBytes(task.downloaded)} / ${fmtBytes(task.size)} · ${fmtSpeed(task.speed)}
       ${eta ? " · " + t("eta") + " " + Math.floor(eta / 60) + "m" + (eta % 60) + "s" : ""}
-      · ${esc(t(stKey))}${task.md5 ? " · MD5 " + esc(task.md5) : ""}${task.error ? " · " + esc(task.error) : ""}</div>
+      · ${esc(t(stKey))}${task.md5 ? " · MD5 " + esc(task.md5) : ""}${task.error ? " · " + esc(task.error) : ""}${task.status === "done" && task.path ? " · " + esc(task.path) : ""}</div>
     ${compact ? "" : `<div class="bar">${seg}</div><div class="nicrows">${nicRows}</div>`}
     <div class="actions">${btns.join("")}</div>
   </div>`;
@@ -521,6 +523,11 @@ function bindTaskButtons(root) {
       if (act === "copy") {
         navigator.clipboard.writeText(b.getAttribute("data-path"))
           .then(() => toast(t("copied"), "ok")).catch(() => {});
+        return;
+      }
+      if (act === "reveal") {
+        const r = await api("/api/reveal", {method: "POST", body: JSON.stringify({path: b.getAttribute("data-path")})});
+        if (!r.ok) toast(r.error || t("netErr"), "er");
         return;
       }
       if (act === "remove") await api("/api/tasks/" + id, {method: "DELETE"});
