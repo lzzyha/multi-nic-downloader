@@ -88,6 +88,12 @@ URL ──▶ │ 1. HEAD/Range 探测大小与 Range 支持       │
 **5. 数据存在哪**
 `data/settings.json`（设置）、`data/history.json`（地址库）、`data/state/*.json`（任务断点）。删掉 `data/` 即恢复出厂。
 
+**6. 下载完了还是 `.iso.part`？**
+`.part` 是下载中的占位文件，正常完成会自动改名成正式文件名（`.iso`）。仍看到 `.part` 通常意味着：任务还在跑、被暂停/中断，或校验失败（任务卡片会写明原因：大小不符 / MD5 不符 / 磁盘占用）。引擎启动时会自动修复「已完成但没来得及改名」的 `.part`；同名文件并发下载时会自动用 `名字 (1).iso` 占位，不会互相覆盖。
+
+**7. MD5 是下载前校验吗？**
+不是，MD5 只能对整个文件算。开始前只做「URL 探测 + 大小 + 是否支持 Range + 分片规划」；下载完成后按设置：仅校验大小，或计算 MD5，并与你填写的期望 MD5 比对，不一致则判失败并保留 `.part`（可续传或删掉重下）。填了期望值但没有选「大小 + MD5」时也会自动算。
+
 ## HTTP API
 
 引擎自带一组简单接口，方便脚本调用：
@@ -99,6 +105,7 @@ URL ──▶ │ 1. HEAD/Range 探测大小与 Range 支持       │
 | POST | `/api/measure` | `{nics:[ip], url?}` 实测各网卡带宽 |
 | POST | `/api/tasks` | `{urls, nics, save_dir, connections, chunk_size, verify, expected_md5}` 建任务 |
 | POST | `/api/pick-dir` | 弹出系统文件夹选择对话框，返回所选目录 |
+| POST | `/api/reveal` | `{path}` 在资源管理器中定位已完成的文件 |
 | GET | `/api/tasks` | 全部任务快照（含每网卡速度） |
 | POST | `/api/tasks/{id}/pause\|resume\|cancel` | 任务控制 |
 | DELETE | `/api/tasks/{id}` | 删除任务 |
