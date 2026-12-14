@@ -431,8 +431,27 @@ class Task(object):
             self.error = "server does not support HTTP Range, multi-part download impossible"
             return False
         os.makedirs(self.save_dir, exist_ok=True)
-        self.path = free_name(self.save_dir, self.filename)
-        self.part_path = self.path + ".part"
+        # Reserve <name>.part atomically so two tasks with the same file name
+        # can never fight over one target path.
+        stem, ext = os.path.splitext(self.filename)
+        idx = 0
+        while True:
+            cand_name = self.filename if idx == 0 else "%s (%d)%s" % (stem, idx, ext)
+            cand = os.path.join(self.save_dir, cand_name)
+            part = cand + ".part"
+            try:
+                with open(part, "xb") as fh:
+                    fh.truncate(self.size)
+                self.path, self.part_path = cand, part
+                break
+            except FileExistsError:
+                idx += 1
+                if idx > 999:
+                    raise IOError("cannot reserve a file name in %s" % self.save_dir)
+            except OSError:
+                idx += 1
+                if idx > 999:
+                    raise
         # chunk size: keep the number of chunks sane
         cs = self.chunk_size
         while self.size / cs > 6000:
@@ -444,7 +463,7 @@ class Task(object):
             start = i * cs
             end = min(start + cs - 1, self.size - 1)
             self.chunks.append(Chunk(i, start, end))
-        with open(self.part_path, "wb") as f:
+        with open(self.part_path, "r+b") as f:
             f.truncate(self.size)
         # worker weights: measured ratio if we have one, otherwise equal
         weights = []
@@ -564,11 +583,30 @@ class Task(object):
     def start(self):
         if self.status in ("running", "verifying", "done"):
             return
+        if not self.chunks:
+            if getattr(self, "_planning", False):
+                return
+            # probing can block for a while, never do it on the scheduler thread
+            self._planning = True
+            threading.Thread(target=self._plan_then_spawn, daemon=True).start()
+            return
+        self._spawn()
+
+    def _plan_then_spawn(self):
+        try:
+            ok = self.plan()
+        except Exception as exc:
+            self.error = str(exc)
+            ok = False
+        self._planning = False
+        if not ok:
+            self._finish_error()
+            return
+        self._save_state()
+        self._spawn()
+
+    def _spawn(self):
         with self.lock:
-            if not self.chunks:
-                if not self.plan():
-                    self._finish_error()
-                    return
             self.pause_flag.clear()
             self.stop_flag.clear()
             self.status = "running"
@@ -614,8 +652,20 @@ class Task(object):
                 if self.expected_md5 and self.md5 != self.expected_md5:
                     raise IOError("MD5 mismatch: %s != %s" % (self.md5, self.expected_md5))
             if os.path.exists(self.path):
-                os.remove(self.path)
-            os.replace(self.part_path, self.path)
+                # never delete an unrelated file: give ours a fresh name
+                self.path = free_name(self.save_dir, os.path.basename(self.path))
+            # Windows loves to keep a fresh, large file locked for a second
+            # (Defender / indexer); retry before giving up.
+            renamed = False
+            for _ in range(10):
+                try:
+                    os.replace(self.part_path, self.path)
+                    renamed = True
+                    break
+                except Exception:
+                    time.sleep(0.4)
+            if not renamed:
+                shutil.move(self.part_path, self.path)
             self.error = ""
             self.status = "done"
             self.finished_at = time.time()
@@ -680,6 +730,45 @@ class Task(object):
             save_json(os.path.join(DATA_DIR, "state", self.id + ".json"), self.state())
         except Exception:
             pass
+
+
+def repair_finished():
+    """Rename .part files whose task already finished but never got renamed."""
+    folder = os.path.join(DATA_DIR, "state")
+    if not os.path.isdir(folder):
+        return
+    for fn in os.listdir(folder):
+        if not fn.endswith(".json"):
+            continue
+        st = load_json(os.path.join(folder, fn), None)
+        if not st or st.get("status") != "done":
+            continue
+        part, path = st.get("part_path"), st.get("path")
+        if not part or not path or not os.path.exists(part):
+            continue
+        if os.path.exists(path) and os.path.getsize(path) == os.path.getsize(part):
+            continue
+        for _ in range(10):
+            try:
+                os.replace(part, path)
+                break
+            except Exception:
+                time.sleep(0.3)
+
+
+def reveal_path(path):
+    try:
+        if not path or not os.path.exists(path):
+            return {"ok": False, "error": "file not found"}
+        if os.name == "nt":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(path)])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", path])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(path)])
+        return {"ok": True}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def restore_tasks():
@@ -981,6 +1070,10 @@ class Handler(BaseHTTPRequestHandler):
             self._json(pick_folder())
             return
 
+        if path == "/api/reveal":
+            self._json(reveal_path((body.get("path") or "").strip()))
+            return
+
         if path == "/api/tasks":
             urls = body.get("urls") or ([body["url"]] if body.get("url") else [])
             urls = [u.strip() for u in urls if u and u.strip()]
@@ -1059,6 +1152,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def main():
     ensure_dirs()
+    repair_finished()
     restore_tasks()
     Scheduler().start()
     httpd = ThreadingHTTPServer((HOST, PORT), Handler)
