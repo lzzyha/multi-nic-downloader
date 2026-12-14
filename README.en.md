@@ -80,6 +80,10 @@ URL ──▶ │ 1. probe size + Range support             │
 
 **Where is state stored?** `data/settings.json`, `data/history.json`, `data/state/*.json`. Delete `data/` to reset.
 
+**Still `.iso.part` after it finished?** `.part` is the in-progress placeholder; a successful task renames it to the final name (`.iso`). Seeing `.part` usually means the task is still running, was paused/interrupted, or failed verification (the card shows why: size mismatch / MD5 mismatch / file locked). On startup the engine repairs `.part` files whose task already finished, and two concurrent tasks with the same name reserve `name (1).iso` instead of overwriting each other.
+
+**Is MD5 checked before downloading?** No — an MD5 can only be computed over the whole file. Before starting we probe the URL, size, Range support and plan the chunks; after finishing we verify the size and, if enabled, compute the MD5 and compare it with your expected value (mismatch fails the task and keeps the `.part`).
+
 ## HTTP API
 
 | Method | Path | Description |
@@ -89,6 +93,7 @@ URL ──▶ │ 1. probe size + Range support             │
 | POST | `/api/measure` | `{nics:[ip], url?}` → measured MB/s per adapter |
 | POST | `/api/tasks` | `{urls, nics, save_dir, connections, chunk_size, verify, expected_md5}` |
 | POST | `/api/pick-dir` | Opens the native folder picker, returns the chosen path |
+| POST | `/api/reveal` | `{path}` reveals the finished file in Explorer/Finder |
 | GET | `/api/tasks` | all task snapshots, including per-adapter speed |
 | POST | `/api/tasks/{id}/pause\|resume\|cancel` | task control |
 | DELETE | `/api/tasks/{id}` | remove task |
