@@ -1,0 +1,8 @@
+data/
+__pycache__/
+*.pyc
+*.part
+engine.out.log
+engine.err.log
+.DS_Store
+Thumbs.db
