@@ -870,6 +870,59 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output 
 """
 
 
+def list_places():
+    home = os.path.expanduser("~")
+    cands = [("home", home), ("downloads", os.path.join(home, "Downloads")),
+             ("desktop", os.path.join(home, "Desktop")),
+             ("documents", os.path.join(home, "Documents"))]
+    out = []
+    for key, path in cands:
+        if os.path.isdir(path):
+            out.append({"key": key, "name": os.path.basename(path.rstrip("\\/")) or path,
+                        "path": path})
+    if os.name != "nt":
+        for root in ("/mnt", "/Volumes"):
+            if os.path.isdir(root):
+                out.append({"key": "volumes", "name": root, "path": root})
+    return out
+
+
+def list_dir(path):
+    """Folder browser for the UI (works even when the engine has no desktop)."""
+    try:
+        if not path:
+            roots = []
+            if os.name == "nt":
+                for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+                    root = letter + ":\\"
+                    if os.path.exists(root):
+                        roots.append({"name": root, "path": root})
+            else:
+                roots = [{"name": "/", "path": "/"},
+                         {"name": os.path.expanduser("~"), "path": os.path.expanduser("~")}]
+            return {"ok": True, "path": "", "parent": "", "dirs": roots}
+        path = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isdir(path):
+            return {"ok": False, "error": "not a directory: " + path}
+        dirs = []
+        try:
+            for name in sorted(os.listdir(path), key=lambda s: s.lower()):
+                full = os.path.join(path, name)
+                try:
+                    if os.path.isdir(full):
+                        dirs.append({"name": name, "path": full})
+                except OSError:
+                    continue
+        except PermissionError:
+            return {"ok": False, "error": "permission denied: " + path}
+        parent = os.path.dirname(path.rstrip("\\/")) or path
+        if parent == path:
+            parent = ""
+        return {"ok": True, "path": path, "parent": parent, "dirs": dirs[:800]}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 def pick_folder():
     try:
         if os.name == "nt":
@@ -1001,6 +1054,13 @@ class Handler(BaseHTTPRequestHandler):
                         "settings": settings(), "host": HOST, "port": PORT,
                         "save_dir": settings()["save_dir"]})
             return
+        if path == "/api/places":
+            self._json({"ok": True, "places": list_places()})
+            return
+        if path.startswith("/api/list-dir"):
+            qs = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)
+            self._json(list_dir((qs.get("path") or [""])[0]))
+            return
         if path == "/api/tasks":
             self._json({"ok": True, "tasks": [TASKS[t].snapshot() for t in TASKS_ORDER if t in TASKS]})
             return
@@ -1064,6 +1124,20 @@ class Handler(BaseHTTPRequestHandler):
             ids = body.get("nics") or []
             url = (body.get("url") or "").strip() or None
             self._json({"ok": True, "result": measure_nics(ids, url)})
+            return
+
+        if path == "/api/mkdir":
+            base = (body.get("path") or "").strip()
+            name = (body.get("name") or "").strip()
+            if not name:
+                self._json({"ok": False, "error": "name required"}, 400)
+                return
+            try:
+                target = os.path.join(base or settings()["save_dir"], name)
+                os.makedirs(target, exist_ok=True)
+                self._json({"ok": True, "path": os.path.abspath(target)})
+            except Exception as exc:
+                self._json({"ok": False, "error": str(exc)})
             return
 
         if path == "/api/pick-dir":
