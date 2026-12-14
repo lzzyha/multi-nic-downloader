@@ -55,6 +55,10 @@ Existing tools either require a heavy client, cannot show per-adapter speed, or 
 - F5.3 Dark theme, desktop first, single column on narrow screens.
 - F5.4 Engine status indicator with startup guidance when offline.
 - F5.5 Rolling console of the last 300 log lines.
+- F5.6 Adapter selection lives in a dedicated dialog (select all / none / speed test / confirm / cancel); the main screen keeps only a compact summary of the selection.
+- F5.7 Right column, top to bottom: URL + save folder + start button → active downloads → finished list + console.
+- F5.8 Clicking the save folder opens the native folder dialog and persists the choice.
+- F5.9 The start button is enabled only when the URL is a valid http/https address, at least one adapter is selected, and the engine is online; the URL box clears after a successful submit.
 
 ## 4. Non-functional requirements
 
