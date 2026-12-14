@@ -37,11 +37,13 @@ The engine listens on loopback only and is never exposed to the LAN.
 
 | Panel | What it does |
 | --- | --- |
-| ① Adapters | Lists every up adapter (name / IP / link rate); tick the ones to use. **Speed test** measures real throughput against the current URL or a built-in test source |
-| ② URLs | One URL per line, batch supported; **Probe** reports size and Range support; **Save to library** keeps it |
-| ③ Options | Save folder, total connections (2–32), chunk size (2–64 MB), verification mode, expected MD5 |
-| ④ Tasks | Progress, aggregate speed, ETA, per-adapter speed and connections, pause / resume / cancel / delete, copy saved path |
-| ⑤ Library | Saved URLs, refill or delete |
+| Left · Adapters | Compact summary of the selected adapters; **Configure adapters** opens a dialog with select all / none / speed test, confirm to apply |
+| Left · Options | Total connections (2–32), chunk size (2–64 MB), verification mode, expected MD5 |
+| Right · Top | URLs (multi-line batch), URL library, site presets, save folder (click for the native folder dialog), probe / save / start |
+| Right · Middle | Active downloads: progress, aggregate speed, ETA, per-adapter speed and connections |
+| Right · Bottom | Finished downloads (MD5, path, copy) and the console |
+
+The start button is enabled only when the URL is valid, at least one adapter is selected, and the engine is online. On submit the URL box is cleared automatically.
 
 ## How it works
 
@@ -86,6 +88,7 @@ URL ──▶ │ 1. probe size + Range support             │
 | POST | `/api/probe` | `{url}` → size / range support |
 | POST | `/api/measure` | `{nics:[ip], url?}` → measured MB/s per adapter |
 | POST | `/api/tasks` | `{urls, nics, save_dir, connections, chunk_size, verify, expected_md5}` |
+| POST | `/api/pick-dir` | Opens the native folder picker, returns the chosen path |
 | GET | `/api/tasks` | all task snapshots, including per-adapter speed |
 | POST | `/api/tasks/{id}/pause\|resume\|cancel` | task control |
 | DELETE | `/api/tasks/{id}` | remove task |
