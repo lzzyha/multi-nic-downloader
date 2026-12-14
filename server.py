@@ -770,6 +770,38 @@ def add_history(entry):
 
 
 # --------------------------------------------------------------------------
+# native folder picker
+# --------------------------------------------------------------------------
+PS_FOLDER = r"""
+Add-Type -AssemblyName System.Windows.Forms
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = 'Choose the download folder'
+$d.ShowNewFolderButton = $true
+if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }
+"""
+
+
+def pick_folder():
+    try:
+        if os.name == "nt":
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-STA", "-Command", PS_FOLDER],
+                capture_output=True, text=True, encoding="utf-8",
+                errors="ignore", timeout=300)
+            path = (r.stdout or "").strip()
+            return {"ok": bool(path), "path": path} if path else {"ok": False, "error": "canceled"}
+        import tkinter
+        from tkinter import filedialog
+        root = tkinter.Tk()
+        root.withdraw()
+        path = filedialog.askdirectory()
+        root.destroy()
+        return {"ok": bool(path), "path": path} if path else {"ok": False, "error": "canceled"}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+# --------------------------------------------------------------------------
 # speed measurement
 # --------------------------------------------------------------------------
 def measure_nics(nic_ids, url=None, seconds=6):
@@ -943,6 +975,10 @@ class Handler(BaseHTTPRequestHandler):
             ids = body.get("nics") or []
             url = (body.get("url") or "").strip() or None
             self._json({"ok": True, "result": measure_nics(ids, url)})
+            return
+
+        if path == "/api/pick-dir":
+            self._json(pick_folder())
             return
 
         if path == "/api/tasks":
