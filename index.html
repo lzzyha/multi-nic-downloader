@@ -125,7 +125,11 @@ td.u{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;c
 .badge{display:inline-block;font-size:10px;padding:1px 6px;border-radius:5px;background:#1c2942;color:#93c5fd;margin-left:6px}
 .badge.v{background:#2b2438;color:#c4b5fd}
 .mfoot{display:flex;gap:8px;justify-content:flex-end;margin-top:14px}
-.mbar{display:flex;gap:8px;margin-bottom:10px}
+.mbar{display:flex;gap:8px;margin-bottom:10px;align-items:center}
+.diritem{display:flex;align-items:center;gap:9px;padding:8px 10px;border-radius:8px;cursor:pointer;font-size:13px;color:#c6d8ef}
+.diritem:hover{background:#182335}
+.diritem .ico{color:#7ea6d8;font-size:13px}
+.crumb{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:#8fa5c0;word-break:break-all}
 </style>
 </head>
 <body>
@@ -195,7 +199,7 @@ td.u{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;c
       <div class="field">
         <label data-i18n="saveDir">保存目录（点击选择）</label>
         <div class="row" style="gap:8px">
-          <input type="text" id="saveDir" style="flex:1;cursor:pointer" readonly placeholder="D:\Downloads">
+          <input type="text" id="saveDir" style="flex:1" placeholder="D:\Downloads">
           <button class="btn" id="btnPickDir" style="flex:0 0 auto" data-i18n="pick">选择…</button>
         </div>
       </div>
@@ -257,6 +261,30 @@ td.u{max-width:340px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;c
 
 <div class="toast" id="toast"></div>
 
+<!-- 目录选择弹窗 -->
+<div class="mask" id="dirMask">
+  <div class="modal">
+    <h3 data-i18n="pickTitle">选择保存目录</h3>
+    <div class="mhint crumb" id="dirCrumb">—</div>
+    <div class="mbar">
+      <button class="btn sm ghost" id="btnDirUp" data-i18n="up">上一级</button>
+      <button class="btn sm ghost" id="btnDirNew" data-i18n="newFolder">新建文件夹</button>
+      <div class="spacer" style="flex:1"></div>
+      <button class="btn sm ghost" id="btnDirHome" data-i18n="home">下载目录</button>
+    </div>
+    <div class="mbar">
+      <input type="text" id="dirPath" placeholder="D:\Downloads">
+      <button class="btn sm ghost" id="btnDirGo" data-i18n="go">前往</button>
+    </div>
+    <div class="chips" id="dirPlaces" style="margin-bottom:8px"></div>
+    <div id="dirList" style="max-height:40vh;overflow:auto"></div>
+    <div class="mfoot">
+      <button class="btn" id="btnDirCancel" data-i18n="cancel2">取消</button>
+      <button class="btn primary" id="btnDirOk" data-i18n="pickHere">选择此目录</button>
+    </div>
+  </div>
+</div>
+
 <script>
 /* ============================================================ i18n */
 const I18N = {
@@ -285,6 +313,9 @@ const I18N = {
     noEngine:"未检测到下载引擎。请先运行 start.bat（或 python server.py），再刷新本页。",
     addSite:"＋ 添加站点", siteName:"站点名称", siteUrl:"站点地址",
     libLabel:"地址库（点击填入，× 删除）", noHistory:"地址库为空",
+    pickTitle:"选择保存目录", up:"上一级", newFolder:"新建文件夹", home:"默认目录",
+    go:"前往", pickHere:"选择此目录", dirEmpty:"没有子文件夹，可点「上一级」或直接输入路径", mkFail:"创建失败",
+    place_home:"主目录", place_downloads:"下载", place_desktop:"桌面", place_documents:"文档",
     confirmDel:"确定删除这条记录？", saved:"已保存", deleted:"已删除", copied:"路径已复制",
     netErr:"请求失败", noDir:"未选择目录"
   },
@@ -314,6 +345,9 @@ const I18N = {
     noEngine:"Engine not found. Run start.bat (or python server.py), then reload.",
     addSite:"＋ Add site", siteName:"Site name", siteUrl:"Site URL",
     libLabel:"Library (click to fill, × to delete)", noHistory:"Library is empty",
+    pickTitle:"Choose a folder", up:"Up", newFolder:"New folder", home:"Default folder",
+    go:"Open", pickHere:"Use this folder", dirEmpty:"No sub-folders — use Up or type a path", mkFail:"Create failed",
+    place_home:"Home", place_downloads:"Downloads", place_desktop:"Desktop", place_documents:"Documents",
     confirmDel:"Delete this record?", saved:"Saved", deleted:"Deleted", copied:"Path copied",
     netErr:"Request failed", noDir:"No folder selected"
   }
@@ -429,7 +463,7 @@ async function loadEnv(silent) {
       localStorage.setItem("mnd_nics", JSON.stringify([...state.selected]));
     }
     if (r.settings) {
-      if (r.settings.save_dir) $("saveDir").value = r.settings.save_dir;
+      if (r.settings.save_dir) { $("saveDir").value = r.settings.save_dir; dirState.defaultDir = r.settings.save_dir; }
       if (r.settings.connections) { $("conns").value = r.settings.connections; $("connsVal").textContent = r.settings.connections; }
       if (r.settings.chunk_size) $("chunk").value = String(r.settings.chunk_size);
       if (r.settings.verify) $("verify").value = r.settings.verify;
@@ -664,20 +698,48 @@ async function startTasks() {
   }
 }
 
-async function pickDir() {
+/* ---- folder browser (works even if the engine has no desktop dialog) ---- */
+const dirState = { path: "", parent: "", defaultDir: "" };
+
+function openDirPicker() {
   if (!state.engine) { toast(t("noEngine"), "er"); return; }
-  $("btnPickDir").disabled = true;
-  try {
-    const r = await api("/api/pick-dir", {method: "POST", body: "{}"});
-    if (r.ok && r.path) {
-      $("saveDir").value = r.path;
-      await saveSettings();
-    } else if (!r.ok && r.error && r.error !== "canceled") {
-      toast(r.error, "er");
-    }
-  } catch (e) { toast(t("connFail"), "er"); }
-  $("btnPickDir").disabled = false;
+  $("dirMask").classList.add("show");
+  loadPlaces();
+  loadDir($("saveDir").value.trim() || dirState.defaultDir);
 }
+
+async function loadPlaces() {
+  try {
+    const r = await api("/api/places");
+    const box = $("dirPlaces");
+    box.innerHTML = (r.places || []).map((p, i) =>
+      `<span class="chip" data-place="${i}">${esc(t("place_" + p.key) || p.name)}</span>`).join("");
+    box.querySelectorAll(".chip[data-place]").forEach(c => c.addEventListener("click", () => {
+      loadDir((r.places || [])[+c.getAttribute("data-place")].path);
+    }));
+  } catch (e) {}
+}
+
+async function loadDir(path) {
+  try {
+    const r = await api("/api/list-dir?path=" + encodeURIComponent(path || ""));
+    if (!r.ok) { toast(r.error || t("netErr"), "er"); return; }
+    dirState.path = r.path || "";
+    dirState.parent = r.parent || "";
+    $("dirCrumb").textContent = r.path || (LANG === "zh" ? "此电脑" : "This PC");
+    $("dirPath").value = r.path || "";
+    const box = $("dirList");
+    if (!r.dirs || !r.dirs.length) {
+      box.innerHTML = '<div class="empty">' + esc(t("dirEmpty")) + "</div>";
+      return;
+    }
+    box.innerHTML = r.dirs.map(d =>
+      `<div class="diritem" data-path="${esc(d.path)}"><span class="ico">▸</span><span>${esc(d.name)}</span></div>`).join("");
+    box.querySelectorAll(".diritem").forEach(el => el.addEventListener("click", () => loadDir(el.getAttribute("data-path"))));
+  } catch (e) { toast(t("connFail"), "er"); }
+}
+
+async function pickDir() { openDirPicker(); }
 
 async function saveSettings() {
   try {
@@ -764,7 +826,25 @@ document.addEventListener("DOMContentLoaded", () => {
 
   $("urls").addEventListener("input", refreshStartState);
   $("btnPickDir").addEventListener("click", pickDir);
-  $("saveDir").addEventListener("click", pickDir);
+  $("btnDirCancel").addEventListener("click", () => $("dirMask").classList.remove("show"));
+  $("dirMask").addEventListener("click", e => { if (e.target.id === "dirMask") $("dirMask").classList.remove("show"); });
+  $("btnDirUp").addEventListener("click", () => loadDir(dirState.parent || ""));
+  $("btnDirHome").addEventListener("click", () => loadDir(dirState.defaultDir));
+  $("btnDirGo").addEventListener("click", () => loadDir($("dirPath").value.trim()));
+  $("dirPath").addEventListener("keydown", e => { if (e.key === "Enter") loadDir($("dirPath").value.trim()); });
+  $("btnDirNew").addEventListener("click", async () => {
+    const name = prompt(t("newFolder"));
+    if (!name) return;
+    try {
+      const r = await api("/api/mkdir", {method: "POST", body: JSON.stringify({path: dirState.path, name})});
+      if (r.ok) loadDir(r.path); else toast(r.error || t("mkFail"), "er");
+    } catch (e) { toast(t("mkFail"), "er"); }
+  });
+  $("btnDirOk").addEventListener("click", async () => {
+    if (dirState.path) { $("saveDir").value = dirState.path; await saveSettings(); }
+    $("dirMask").classList.remove("show");
+  });
+  $("saveDir").addEventListener("change", saveSettings);
   $("btnProbe").addEventListener("click", probe);
   $("btnSaveUrl").addEventListener("click", saveUrl);
   $("btnStart").addEventListener("click", startTasks);
