@@ -54,7 +54,7 @@ BLOCK = 128 * 1024
 
 DEFAULT_SETTINGS = {
     "save_dir": os.path.join(os.path.expanduser("~"), "Downloads"),
-    "connections": 8,
+    "connections": 16,
     "chunk_size": 8 * 1024 * 1024,
     "verify": "size",
     "max_running": 2,
