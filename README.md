@@ -130,7 +130,7 @@ MIT
 
 ```
 mnd nics
-mnd download https://example.com/big.iso --dir E:\Downloads --nics "WLAN 2" "WLAN 3" "WLAN 4" --conns 16
+mnd download https://example.com/big.iso --dir E:\Downloads --nics "WLAN 2" "WLAN 3" "WLAN 5" --conns 16
 ```
 
 **MCP**（支持 Model Context Protocol 的客户端，stdio 传输，零依赖）
@@ -170,3 +170,4 @@ mnd download https://example.com/big.iso --dir E:\Downloads --nics "WLAN 2" "WLA
 - 引擎单实例：CLI 与 MCP 用 `data/engine.lock` 文件锁，冷启动时不会同时拉起多个引擎
 - `max_running`（默认 2）是并发上限，多余任务排队；CLI 默认最多等 30 分钟，超时返回任务 id 而不是取消任务
 - 保存目录是全局设置，多 Agent 并行时各自显式传 `--dir`
+
