@@ -109,3 +109,23 @@ URL ──▶ │ 1. probe size + Range support             │
 ## License
 
 MIT
+
+## Use it from an AI agent
+
+**CLI** (any agent that can run a command)
+
+```
+mnd download https://example.com/big.iso --dir D:\Downloads --nics "WLAN 2" "WLAN 3" "WLAN 4" --conns 16
+```
+
+**MCP** (stdio, no dependencies) — register `mcp_server.py` or the `mnd-mcp.cmd` shim:
+
+```json
+{ "mcpServers": { "multi-nic-downloader": { "command": "C:\\Users\\<you>\\bin\\mnd-mcp.cmd", "args": [] } } }
+```
+
+Tools: `mnd_nics`, `mnd_probe`, `mnd_download`, `mnd_tasks`, `mnd_task`, `mnd_control`.
+
+## Is chunk allocation dynamic?
+
+Yes. Chunks have no fixed owner: every connection pulls from one shared queue, so the fastest adapter keeps taking new chunks and does proportionally more work (measured on three adapters: 52% / 35% / 12%). The bandwidth ratio from the speed test only sets the initial connection count; when one adapter stays 1.8x faster, it gets extra workers at runtime (capped at 40% of the total).
