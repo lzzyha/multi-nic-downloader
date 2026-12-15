@@ -115,7 +115,7 @@ MIT
 **CLI** (any agent that can run a command)
 
 ```
-mnd download https://example.com/big.iso --dir D:\Downloads --nics "WLAN 2" "WLAN 3" "WLAN 4" --conns 16
+mnd download https://example.com/big.iso --dir D:\Downloads --nics "WLAN 2" "WLAN 3" "WLAN 5" --conns 16
 ```
 
 **MCP** (stdio, no dependencies) — register `mcp_server.py` or the `mnd-mcp.cmd` shim:
@@ -148,3 +148,4 @@ No corruption, but there is queueing:
 - Single engine instance: CLI and MCP take a file lock (`data/engine.lock`) so a cold start never spawns several engines
 - `max_running` (default 2) caps concurrency; extra tasks queue. The CLI waits up to 30 minutes by default, then returns the task id instead of cancelling
 - `save_dir` is a global setting, so pass `--dir` explicitly when agents run in parallel
+
