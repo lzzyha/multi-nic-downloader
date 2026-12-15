@@ -77,6 +77,8 @@ textarea{resize:vertical;min-height:78px;font-family:ui-monospace,Consolas,monos
 .task .name{font-weight:600;font-size:14px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task .pct{font-variant-numeric:tabular-nums;color:var(--accent);font-weight:700}
 .task .sub{font-size:11px;color:var(--dim);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.task .sub.time{opacity:.85;font-variant-numeric:tabular-nums}
+.task .sub.time .muted{opacity:.6}
 .bar{height:7px;border-radius:99px;background:#1b2537;overflow:hidden;margin:10px 0 8px;display:flex}
 .bar .seg{height:100%;transition:width .4s linear}
 .nicrows{display:flex;flex-direction:column;gap:5px;margin-top:4px}
@@ -308,6 +310,7 @@ const I18N = {
     statusQueued:"排队中", statusRunning:"下载中", statusPaused:"已暂停",
     statusVerifying:"校验中", statusDone:"已完成", statusError:"失败", statusCanceled:"已取消",
     eta:"剩余", started:"已提交下载", needUrl:"请填写有效的下载地址（http/https）",
+    colCreated:"下载时间", colStarted:"开始时间", colFinished:"结束时间", colRunning:"进行中",
     needNic:"请至少选择一块网卡", probeRes:"大小 {s}，{r}", rangeYes:"支持分片", rangeNo:"不支持分片（无法多网卡）",
     measureDone:"测速完成", measureFail:"测速失败", connFail:"连不上本机引擎",
     noEngine:"未检测到下载引擎。请先运行 start.bat（或 python server.py），再刷新本页。",
@@ -340,6 +343,7 @@ const I18N = {
     statusQueued:"Queued", statusRunning:"Downloading", statusPaused:"Paused",
     statusVerifying:"Verifying", statusDone:"Done", statusError:"Failed", statusCanceled:"Canceled",
     eta:"ETA", started:"Download queued", needUrl:"Enter a valid http/https URL",
+    colCreated:"Added", colStarted:"Started", colFinished:"Finished", colRunning:"in progress",
     needNic:"Select at least one adapter", probeRes:"Size {s}, {r}", rangeYes:"range supported", rangeNo:"no range support",
     measureDone:"Speed test done", measureFail:"Speed test failed", connFail:"Cannot reach the local engine",
     noEngine:"Engine not found. Run start.bat (or python server.py), then reload.",
@@ -375,6 +379,15 @@ const fmtBytes = n => {
   return v.toFixed(v >= 100 ? 0 : v >= 10 ? 1 : 2) + " " + u[i];
 };
 const fmtSpeed = v => v ? v.toFixed(2) + " MB/s" : "0 MB/s";
+const fmtTs = ts => {
+  if (!ts) return "—";
+  const d = new Date(ts * 1000), p = n => String(n).padStart(2, "0");
+  const now = new Date();
+  const sameYear = d.getFullYear() === now.getFullYear();
+  const date = sameYear ? `${p(d.getMonth()+1)}-${p(d.getDate())}` : `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`;
+  return `${date} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+};
+const sortStamp = t => t.finished_at || t.started_at || t.created_at || 0;
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const COLORS = ["#38bdf8","#a78bfa","#34d399","#fbbf24","#fb7185","#22d3ee","#f472b6","#4ade80"];
 const validUrl = u => /^https?:\/\/[^\s]+$/i.test(u || "");
@@ -545,6 +558,7 @@ function taskCard(task, compact) {
     <div class="sub">${fmtBytes(task.downloaded)} / ${fmtBytes(task.size)} · ${fmtSpeed(task.speed)}
       ${eta ? " · " + t("eta") + " " + Math.floor(eta / 60) + "m" + (eta % 60) + "s" : ""}
       · ${esc(t(stKey))}${task.md5 ? " · MD5 " + esc(task.md5) : ""}${task.error ? " · " + esc(task.error) : ""}${task.status === "done" && task.path ? " · " + esc(task.path) : ""}</div>
+    <div class="sub time">${esc(t("colCreated"))} ${fmtTs(task.created_at)} · ${esc(t("colStarted"))} ${fmtTs(task.started_at)} · ${esc(t("colFinished"))} ${fmtTs(task.finished_at)}${task.finished_at ? "" : " <span class=\"muted\">(" + esc(t("colRunning")) + ")</span>"}</div>
     ${compact ? "" : `<div class="bar">${seg}</div><div class="nicrows">${nicRows}</div>`}
     <div class="actions">${btns.join("")}</div>
   </div>`;
@@ -573,8 +587,9 @@ function bindTaskButtons(root) {
 
 const ACTIVE = ["queued","running","paused","verifying"];
 function renderTasks() {
-  const active = state.tasks.filter(x => ACTIVE.includes(x.status));
-  const done = state.tasks.filter(x => !ACTIVE.includes(x.status));
+  const byFinish = (a, b) => sortStamp(b) - sortStamp(a);
+  const active = state.tasks.filter(x => ACTIVE.includes(x.status)).sort(byFinish);
+  const done = state.tasks.filter(x => !ACTIVE.includes(x.status)).sort(byFinish);
   const aBox = $("activeTasks"), dBox = $("doneTasks");
   aBox.innerHTML = active.length ? active.map(x => taskCard(x, false)).join("")
     : '<div class="empty">' + esc(t("noActive")) + "</div>";
