@@ -370,6 +370,7 @@ class Task(object):
         self.pause_flag = threading.Event()
         self.stop_flag = threading.Event()
         self.workers = []
+        self.extra_workers = {}   # adapter id -> extra worker threads added at runtime
         self.sampler = None
 
     # -- public snapshot ---------------------------------------------------
@@ -493,27 +494,20 @@ class Task(object):
                 diff += 1
             i += 1
         self.nic_conns = {nic["id"]: k for nic, k in alloc}
-        # round-robin chunk ownership so every adapter really takes part,
-        # weighted by the number of connections it was given
-        slots = []
-        for nic, k in alloc:
-            slots.extend([nic["id"]] * k)
-        if slots:
-            for c in self.chunks:
-                c.owner = slots[c.index % len(slots)]
+        # No static chunk ownership: workers pull from one shared queue, so a
+        # faster adapter keeps grabbing new chunks while a slow one is still
+        # busy with the previous one. Speed decides the share, not the plan.
         return True
 
     # -- workers -----------------------------------------------------------
     def _next_chunk(self, nic):
+        # shared pull queue: whoever finishes first takes the next chunk, so
+        # the fastest adapter naturally does the most work
         with self.lock:
-            mine = [c for c in self.chunks
-                    if not c.done and not c.claimed and c.owner == nic["id"]]
-            if not mine:
-                # adapter finished its share: help with whatever is left
-                mine = [c for c in self.chunks if not c.done and not c.claimed]
-            for c in mine:
-                c.claimed = True
-                return c
+            for c in self.chunks:
+                if not c.done and not c.claimed:
+                    c.claimed = True
+                    return c
         return None
 
     def _download_chunk(self, chunk, nic):
@@ -603,6 +597,32 @@ class Task(object):
             self.speed_history.append(round(self.speed, 2))
             if len(self.speed_history) > 120:
                 del self.speed_history[:60]
+            self._rebalance()
+
+    def _rebalance(self):
+        """Hand extra workers to the fastest adapter so it pulls more work."""
+        if self.status != "running" or self.stop_flag.is_set() or self.pause_flag.is_set():
+            return
+        if len(self.nics) < 2:
+            return
+        speeds = {k: v for k, v in self.nic_speed.items() if v > 0.05}
+        if len(speeds) < 2:
+            return
+        fastest = max(speeds, key=speeds.get)
+        slowest = min(speeds.values())
+        if speeds[fastest] < slowest * 1.8:
+            return
+        cap = max(2, int(self.connections * 0.4))
+        with self.lock:
+            if self.extra_workers.get(fastest, 0) >= cap:
+                return
+            nic = next((n for n in self.nics if n["id"] == fastest), None)
+            if nic is None:
+                return
+            t = threading.Thread(target=self._worker, args=(nic,), daemon=True)
+            self.extra_workers[fastest] = self.extra_workers.get(fastest, 0) + 1
+            self.workers.append(t)
+        t.start()
 
     # -- lifecycle ---------------------------------------------------------
     def start(self):
@@ -634,6 +654,7 @@ class Task(object):
         if not self.nic_conns and self.nics:
             per = max(1, self.connections // len(self.nics))
             self.nic_conns = {n["id"]: per for n in self.nics}
+        self.extra_workers = {}
         with self.lock:
             self.pause_flag.clear()
             self.stop_flag.clear()
