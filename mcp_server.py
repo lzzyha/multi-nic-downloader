@@ -26,7 +26,7 @@ import urllib.request
 
 API = os.environ.get("MND_API", "http://127.0.0.1:8777").rstrip("/")
 ENGINE_DIR = os.environ.get("MND_ENGINE", r"E:\03_Click_XUAN\multi-nic-downloader")
-DEFAULT_NICS = ["WLAN 2", "WLAN 3", "WLAN 4"]
+DEFAULT_NICS = ["WLAN 2", "WLAN 3", "WLAN 5"]
 PROTOCOL = "2024-11-05"
 
 
@@ -276,7 +276,7 @@ TOOLS = [
     {
         "name": "mnd_nics",
         "description": "List this machine's adapters, their IPs, link speed and the default "
-                       "selection (WLAN 2 + WLAN 3 + WLAN 4) used for multi-NIC downloads.",
+                       "selection (WLAN 2 + WLAN 3 + WLAN 5) used for multi-NIC downloads.",
         "inputSchema": {"type": "object", "properties": {}},
         "_fn": tool_nics,
     },
@@ -302,7 +302,7 @@ TOOLS = [
                 "url": _str({"description": "Direct http/https file URL (must support Range)"}),
                 "dir": _str({"description": "Save folder, defaults to the engine setting"}),
                 "nics": {"type": "array", "items": {"type": "string"},
-                         "description": "Adapter names, default WLAN 2 + WLAN 3 + WLAN 4"},
+                         "description": "Adapter names, default WLAN 2 + WLAN 3 + WLAN 5"},
                 "connections": {"type": "integer", "description": "Total connections, default 16"},
                 "chunk_mb": {"type": "integer", "description": "Chunk size in MB, default 8"},
                 "md5": _str({"description": "Expected MD5, enables MD5 verification"}),
@@ -416,3 +416,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+
