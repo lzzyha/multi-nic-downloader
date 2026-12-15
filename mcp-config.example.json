@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "multi-nic-downloader": {
+      "command": "C:\\Users\\lzzyh\\bin\\mnd-mcp.cmd",
+      "args": []
+    }
+  }
+}
