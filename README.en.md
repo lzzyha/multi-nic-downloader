@@ -137,3 +137,14 @@ Yes. Chunks have no fixed owner: every connection pulls from one shared queue, s
 - **All adapters gone**: the task turns into error but keeps the `.part` file. Plug back in and press resume: the task re-resolves adapters by name (a new IP still works) and drops the ones that are gone.
 
 Verified by disabling WLAN 4 mid-download: the 11MB file still finished at 100% and passed verification, the dead adapter having moved only 0.2MB.
+
+## Several agents downloading at once
+
+No corruption, but there is queueing:
+
+- Names are reserved exclusively with `xb`; collisions become `name (1)`, `name (2)`
+- Each task keeps its own resume-state file, so tasks never touch each other
+- If the same URL is already downloading into the same folder, `mnd download` / `mnd_download` reuses that task and returns `"reused": true` instead of starting a second copy
+- Single engine instance: CLI and MCP take a file lock (`data/engine.lock`) so a cold start never spawns several engines
+- `max_running` (default 2) caps concurrency; extra tasks queue. The CLI waits up to 30 minutes by default, then returns the task id instead of cancelling
+- `save_dir` is a global setting, so pass `--dir` explicitly when agents run in parallel
