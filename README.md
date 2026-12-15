@@ -121,3 +121,33 @@ URL ──▶ │ 1. HEAD/Range 探测大小与 Range 支持       │
 ## 许可证
 
 MIT
+
+## 作为 AI 工具使用（MCP / CLI）
+
+两种接法，任选：
+
+**CLI**（任何能执行命令的 Agent）
+
+```
+mnd nics
+mnd download https://example.com/big.iso --dir E:\Downloads --nics "WLAN 2" "WLAN 3" "WLAN 4" --conns 16
+```
+
+**MCP**（支持 Model Context Protocol 的客户端，stdio 传输，零依赖）
+
+```json
+{
+  "mcpServers": {
+    "multi-nic-downloader": {
+      "command": "C:\\Users\\<you>\\bin\\mnd-mcp.cmd",
+      "args": []
+    }
+  }
+}
+```
+
+暴露的工具：`mnd_nics`、`mnd_probe`、`mnd_download`、`mnd_tasks`、`mnd_task`、`mnd_control`。
+
+## 分片是动态分配的吗？
+
+是。分片没有固定归属，所有连接从同一个队列里抢下一片：谁先下完谁领新片，所以快的网卡天然干得多，实测三块卡（5G / 5G / 2.4G）字节占比约为 52% / 35% / 12%。测速得到的带宽比例只决定「初始连接数」，运行中长时间速度差异超过 1.8 倍时，还会给更快的网卡追加临时连接（上限为总连接数的 40%）。
