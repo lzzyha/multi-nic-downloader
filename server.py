@@ -265,6 +265,14 @@ def link_is_down(exc):
     return any(code in msg for code in LINK_DOWN_CODES)
 
 
+def fallback_nics(nics, limit=2):
+    """Adapters to use when the requested names are gone: prefer Wi-Fi over wired."""
+    pool = [n for n in nics
+            if not n.get("virtual") and n.get("id") not in (None, "", "error")]
+    wifi = [n for n in pool if str(n.get("name", "")).lower().startswith("wlan")]
+    return (wifi or pool)[:limit]
+
+
 def resolve_target(url, ip=None, timeout=25):
     """Follow redirects and read the real size / range support / file name.
 
@@ -774,7 +782,7 @@ class Task(object):
             cur["weight"] = old.get("weight", 1.0)
             refreshed.append(cur)
         if not refreshed:
-            refreshed = [n for n in live.values() if not n.get("virtual")][:1]
+            refreshed = fallback_nics(list(live.values()), limit=1)
         old_bytes = dict(self.nic_bytes)
         self.nics = refreshed
         self.nic_bytes = {n["id"]: old_bytes.get(n["id"], 0) for n in self.nics}
@@ -1252,8 +1260,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             all_nics = list_nics()
             wanted = body.get("nics") or []
-            nics = [n for n in all_nics if n["id"] in wanted] or [n for n in all_nics if n["id"] in
-                                                                   [x["id"] for x in all_nics if not x["virtual"]]][:1]
+            nics = [n for n in all_nics if n["id"] in wanted] or fallback_nics(all_nics)
             if not nics:
                 self._json({"ok": False, "error": "no usable adapter"}, 400)
                 return
