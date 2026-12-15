@@ -129,3 +129,11 @@ Tools: `mnd_nics`, `mnd_probe`, `mnd_download`, `mnd_tasks`, `mnd_task`, `mnd_co
 ## Is chunk allocation dynamic?
 
 Yes. Chunks have no fixed owner: every connection pulls from one shared queue, so the fastest adapter keeps taking new chunks and does proportionally more work (measured on three adapters: 52% / 35% / 12%). The bandwidth ratio from the speed test only sets the initial connection count; when one adapter stays 1.8x faster, it gets extra workers at runtime (capped at 40% of the total).
+
+## What if an adapter is unplugged mid-download?
+
+- **At submit time**: adapters are matched by IP against the adapters currently online, so a missing one is simply skipped; if none match, it falls back to the first non-virtual adapter.
+- **While running**: as soon as a worker hits an address-unavailable / no-route error, that adapter is marked dead and stops retrying. Its unfinished chunks go back to the shared queue and the remaining adapters pick them up; the task stays running, only slower.
+- **All adapters gone**: the task turns into error but keeps the `.part` file. Plug back in and press resume: the task re-resolves adapters by name (a new IP still works) and drops the ones that are gone.
+
+Verified by disabling WLAN 4 mid-download: the 11MB file still finished at 100% and passed verification, the dead adapter having moved only 0.2MB.
