@@ -256,6 +256,15 @@ def open_request(url, ip=None, timeout=30, headers=None, method="GET", ua=None):
     return conn, conn.getresponse()
 
 
+LINK_DOWN_CODES = ("10049", "10050", "10051", "10064", "10065")
+
+
+def link_is_down(exc):
+    """True when the socket error means the adapter lost its address or route."""
+    msg = str(exc)
+    return any(code in msg for code in LINK_DOWN_CODES)
+
+
 def resolve_target(url, ip=None, timeout=25):
     """Follow redirects and read the real size / range support / file name.
 
@@ -371,6 +380,7 @@ class Task(object):
         self.stop_flag = threading.Event()
         self.workers = []
         self.extra_workers = {}   # adapter id -> extra worker threads added at runtime
+        self.dead_nics = set()    # adapters that vanished mid-download
         self.sampler = None
 
     # -- public snapshot ---------------------------------------------------
@@ -559,12 +569,19 @@ class Task(object):
             except Exception as exc:
                 attempts += 1
                 self.error = str(exc)
+                if link_is_down(exc):
+                    # adapter unplugged / lost its IP: do not burn retries on it
+                    with self.lock:
+                        self.dead_nics.add(nic["id"])
+                    return False
                 time.sleep(min(1.5 * attempts, 8))
         return False
 
     def _worker(self, nic):
         misses = 0
         while not self.stop_flag.is_set() and not self.pause_flag.is_set():
+            if nic["id"] in self.dead_nics:
+                return
             chunk = self._next_chunk(nic)
             if chunk is None:
                 return
@@ -575,6 +592,8 @@ class Task(object):
             with self.lock:
                 chunk.claimed = False
             if self.stop_flag.is_set() or self.pause_flag.is_set():
+                return
+            if nic["id"] in self.dead_nics:
                 return
             misses += 1
             if misses >= 3:
@@ -741,12 +760,37 @@ class Task(object):
         self.nic_speed = {k: 0.0 for k in self.nic_speed}
         self._save_state()
 
+    def _refresh_nics(self):
+        """Re-resolve adapters by name: a replugged or re-addressed NIC keeps working."""
+        live = {}
+        for n in list_nics():
+            if n.get("id") and n["id"] != "error" and n.get("name"):
+                live[n["name"]] = n
+        refreshed = []
+        for old in self.nics:
+            cur = live.get(old.get("name"))
+            if cur is None:
+                continue
+            cur["weight"] = old.get("weight", 1.0)
+            refreshed.append(cur)
+        if not refreshed:
+            refreshed = [n for n in live.values() if not n.get("virtual")][:1]
+        old_bytes = dict(self.nic_bytes)
+        self.nics = refreshed
+        self.nic_bytes = {n["id"]: old_bytes.get(n["id"], 0) for n in self.nics}
+        self.nic_speed = {n["id"]: 0.0 for n in self.nics}
+        self.nic_conns = {}
+        return bool(refreshed)
+
     def resume(self):
         if self.status in ("paused", "error", "canceled"):
             with self.lock:
                 for c in self.chunks:
                     c.claimed = False
+                self.dead_nics.clear()
+                self.extra_workers = {}
                 self.status = "queued"
+            self._refresh_nics()
             self.start()
 
     def cancel(self):
