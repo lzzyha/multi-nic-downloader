@@ -41,27 +41,102 @@ def call(path, method="GET", body=None, timeout=30):
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _engine_lock(timeout=90):
+    """Cross-process lock so several clients never spawn several engines at once."""
+    path = os.path.join(ENGINE_DIR, "data", "engine.lock")
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        fh = open(path, "a+b")
+    except Exception:
+        return None
+    if os.name == "nt":
+        import msvcrt
+        end = time.time() + timeout
+        while True:
+            try:
+                msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+                return fh
+            except OSError:
+                if time.time() > end:
+                    fh.close()
+                    return None
+                time.sleep(0.2)
+    try:
+        import fcntl
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    except Exception:
+        pass
+    return fh
+
+
+def _engine_unlock(fh):
+    if not fh:
+        return
+    try:
+        if os.name == "nt":
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+    except Exception:
+        pass
+    try:
+        fh.close()
+    except Exception:
+        pass
+
+
 def ensure_engine():
     try:
         call("/api/ping", timeout=3)
         return
     except Exception:
         pass
-    script = os.path.join(ENGINE_DIR, "server.py")
-    if not os.path.exists(script):
-        raise RuntimeError("engine not found: %s (set MND_ENGINE)" % script)
-    flags = 0x08000000 if os.name == "nt" else 0
-    subprocess.Popen([sys.executable, script], cwd=ENGINE_DIR,
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                     creationflags=flags)
-    for _ in range(40):
-        time.sleep(0.5)
+    lock = _engine_lock()
+    try:
         try:
             call("/api/ping", timeout=2)
-            return
+            return  # another client started it while we were waiting
         except Exception:
+            pass
+        script = os.path.join(ENGINE_DIR, "server.py")
+        if not os.path.exists(script):
+            raise RuntimeError("engine not found: %s (set MND_ENGINE)" % script)
+        flags = 0x08000000 if os.name == "nt" else 0
+        subprocess.Popen([sys.executable, script], cwd=ENGINE_DIR,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                         creationflags=flags)
+        for _ in range(40):
+            time.sleep(0.5)
+            try:
+                call("/api/ping", timeout=2)
+                return
+            except Exception:
+                continue
+        raise RuntimeError("engine failed to start on %s" % API)
+    finally:
+        _engine_unlock(lock)
+
+
+ACTIVE_STATES = ("queued", "running", "verifying", "paused")
+
+
+def find_active(url, save_dir=None):
+    try:
+        tasks = call("/api/tasks", timeout=10).get("tasks") or []
+    except Exception:
+        return None
+    want = os.path.normcase(os.path.abspath(save_dir)) if save_dir else None
+    for t in tasks:
+        if t.get("url") != url or t.get("status") not in ACTIVE_STATES:
             continue
-    raise RuntimeError("engine failed to start on %s" % API)
+        if want and t.get("save_dir"):
+            if os.path.normcase(os.path.abspath(t["save_dir"])) != want:
+                continue
+        return t
+    return None
 
 
 def pick_nics(env, wanted=None):
@@ -111,29 +186,35 @@ def tool_download(args):
     if not nics:
         raise RuntimeError("no adapter available")
 
-    probe = call("/api/probe", "POST", {"url": url}, timeout=90)
-    if not probe.get("ok"):
-        raise RuntimeError("probe failed: %s" % probe.get("error"))
-    if not probe.get("ranges"):
-        raise RuntimeError("server does not support HTTP Range; multi-NIC download impossible")
-
     save_dir = args.get("dir") or env.get("settings", {}).get("save_dir")
-    body = {
-        "urls": [url],
-        "nics": [n["id"] for n in nics],
-        "save_dir": save_dir,
-        "connections": int(args.get("connections") or env.get("settings", {}).get("connections") or 16),
-        "chunk_size": int(args.get("chunk_mb") or 8) * 1024 * 1024,
-        "verify": "md5" if args.get("md5") else "size",
-        "expected_md5": args.get("md5") or "",
-        "name": args.get("name") or None,
-    }
-    r = call("/api/tasks", "POST", body)
-    if not r.get("ok"):
-        raise RuntimeError("submit failed: %s" % r.get("error"))
-    tid = r["ids"][0]
+    reused = False
+    existing = find_active(url, save_dir)
+    if existing:
+        tid = existing["id"]
+        reused = True
+    else:
+        probe = call("/api/probe", "POST", {"url": url}, timeout=90)
+        if not probe.get("ok"):
+            raise RuntimeError("probe failed: %s" % probe.get("error"))
+        if not probe.get("ranges"):
+            raise RuntimeError("server does not support HTTP Range; multi-NIC download impossible")
 
-    wait_min = float(args.get("wait_minutes") or 0)
+        body = {
+            "urls": [url],
+            "nics": [n["id"] for n in nics],
+            "save_dir": save_dir,
+            "connections": int(args.get("connections") or env.get("settings", {}).get("connections") or 16),
+            "chunk_size": int(args.get("chunk_mb") or 8) * 1024 * 1024,
+            "verify": "md5" if args.get("md5") else "size",
+            "expected_md5": args.get("md5") or "",
+            "name": args.get("name") or None,
+        }
+        r = call("/api/tasks", "POST", body)
+        if not r.get("ok"):
+            raise RuntimeError("submit failed: %s" % r.get("error"))
+        tid = r["ids"][0]
+
+    wait_min = float(args.get("wait_minutes") or 30)
     deadline = time.time() + wait_min * 60 if wait_min else None
     while True:
         tasks = {t["id"]: t for t in call("/api/tasks")["tasks"]}
@@ -143,13 +224,15 @@ def tool_download(args):
         if t["status"] in ("done", "error", "canceled"):
             break
         if deadline and time.time() > deadline:
-            return {"ok": False, "task_id": tid, "status": t["status"],
-                    "percent": t["percent"], "note": "still running, call mnd_task later"}
+            return {"ok": False, "task_id": tid, "reused": reused, "status": t["status"],
+                    "percent": t["percent"], "path": t.get("path"),
+                    "note": "still running, call mnd_task later"}
         time.sleep(1.5)
 
     return {
         "ok": t["status"] == "done",
         "task_id": tid,
+        "reused": reused,
         "status": t["status"],
         "path": t.get("path"),
         "size": t.get("size"),
@@ -225,7 +308,8 @@ TOOLS = [
                 "md5": _str({"description": "Expected MD5, enables MD5 verification"}),
                 "name": _str({"description": "Override the saved file name"}),
                 "wait_minutes": {"type": "number",
-                                 "description": "How long to wait before returning; 0 waits until done"},
+                                 "description": "How long to wait before returning the running task id; "
+                                                "default 30, 0 waits until done"},
             },
             "required": ["url"],
         },
